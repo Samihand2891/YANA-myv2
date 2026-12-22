@@ -1,0 +1,146 @@
+Event Data Packet: Length=32 bits
+  Layout: [16-bit synapse_id | 10-bit neuron_id | 1-bit ctrl_flag | 5-bit target_core_id]
+Timestep Command: Always uses single flit.
+Timestep Command: Length=32 bits
+  Layout: [22-bit timestep | 2-bit target_cmd | 2-bit cmd_id | 1-bit ctrl_flag | 5-bit target_core_id]
+    timestep: [6-bit padding | 16-bit data]
+Reset/Forced Update/Readout Request: Uses SINGLE flit version.
+Reset/Forced Update/Readout Request: Length=32 bits
+  Layout: [14-bit end_addr | 10-bit start_addr | 2-bit cmd_id | 1-bit ctrl_flag | 5-bit target_core_id]
+    end_addr: [4-bit padding | 10-bit data]
+Neuron State Readout: Uses DOUBLE flit version.
+Neuron State Readout: Flit 0 Length=32 bits
+  Flit 0 Layout: [20-bit neuron_id | 5-bit source_core_id | 1-bit flit_id | 1-bit ctrl_flag | 5-bit target_core_id]
+    neuron_id: [10-bit padding | 10-bit data]
+Neuron State Readout: Flit 1 Length=32 bits
+  Flit 1 Layout: [20-bit state | 5-bit source_core_id | 1-bit flit_id | 1-bit ctrl_flag | 5-bit target_core_id]
+[0] -Info: single_port_lutram.sv:27: tb_yana_top.uut.u_mesh.rows[0].cols[1].u_node.u_core.gen_neuron.u_neuron_wrapper.u_lif_neuron.genblk5.RAM_inst: SINGLE_PORT_LUTRAM no memory file specified
+[0] -Info: single_port_lutram.sv:27: tb_yana_top.uut.u_mesh.rows[1].cols[0].u_node.u_core.gen_neuron.u_neuron_wrapper.u_lif_neuron.genblk5.RAM_inst: SINGLE_PORT_LUTRAM no memory file specified
+Testbench started
+Running dataset 1/1: shd_0 (up to 1 samples)
+
+Resetting UUT for 200 cycles
+
+
+--- Dataset shd_0, initializing RAMs ---
+
+
+=== Initializing core 0 ===
+Processing initialization file: files/shd_0/init/mem_mapping_core_0.txt
+  Completed: 400 total entries processed
+Processing initialization file: files/shd_0/init/mem_routing_core_0.txt
+  Completed: 4000 total entries processed
+INFO: File not found, skipping: files/shd_0/init/mem_weights_core_0.txt
+Processing initialization file: files/shd_0/init/tau_mem_inv_core_0.txt
+  Completed: 4 total entries processed
+Processing initialization file: files/shd_0/init/threshold_core_0.txt
+  Completed: 4 total entries processed
+INFO: File not found, skipping: files/shd_0/init/leak_ram_core_0.txt
+Core 0 initialization completed
+
+
+=== Initializing core 1 ===
+Processing initialization file: files/shd_0/init/mem_mapping_core_1.txt
+  Completed: 80 total entries processed
+Processing initialization file: files/shd_0/init/mem_routing_core_1.txt
+  Completed: 800 total entries processed
+Processing initialization file: files/shd_0/init/mem_weights_core_1.txt
+  Completed: 572 total entries processed
+Processing initialization file: files/shd_0/init/tau_mem_inv_core_1.txt
+  Completed: 4 total entries processed
+Processing initialization file: files/shd_0/init/threshold_core_1.txt
+  Completed: 4 total entries processed
+Processing initialization file: files/shd_0/init/leak_ram_core_1.txt
+  Completed: 128 total entries processed
+Core 1 initialization completed
+
+
+=== Initializing core 2 ===
+Processing initialization file: files/shd_0/init/mem_mapping_core_2.txt
+  Completed: 0 total entries processed
+Processing initialization file: files/shd_0/init/mem_routing_core_2.txt
+  Completed: 0 total entries processed
+Processing initialization file: files/shd_0/init/mem_weights_core_2.txt
+  Completed: 0 total entries processed
+Processing initialization file: files/shd_0/init/tau_mem_inv_core_2.txt
+  Completed: 4 total entries processed
+Processing initialization file: files/shd_0/init/threshold_core_2.txt
+  Completed: 4 total entries processed
+Processing initialization file: files/shd_0/init/leak_ram_core_2.txt
+  Completed: 128 total entries processed
+Core 2 initialization completed
+
+
+=== Initializing core 3 ===
+INFO: File not found, skipping: files/shd_0/init/mem_mapping_core_3.txt
+INFO: File not found, skipping: files/shd_0/init/mem_routing_core_3.txt
+Processing initialization file: files/shd_0/init/mem_weights_core_3.txt
+  Completed: 280 total entries processed
+Processing initialization file: files/shd_0/init/tau_mem_inv_core_3.txt
+  Completed: 4 total entries processed
+Processing initialization file: files/shd_0/init/threshold_core_3.txt
+  Completed: 4 total entries processed
+INFO: File not found, skipping: files/shd_0/init/leak_ram_core_3.txt
+Core 3 initialization completed
+
+All cores initialization completed for dataset shd_0 (168868 init cycles, 852 weights)
+
+
+--- Dataset shd_0, sample 0 (target=5) ---
+
+  Max timestep from trace: 101 (2040 entries, 20 output neurons)
+
+Processing input trace file: files/shd_0/dataset/sample_0.txt
+  Completed: 5688 input events written
+  Sample processing latency: 124551 cycles
+
+Reading neuron states via INSTR_READ_STATE (t=101, core 1:1, start_addr=0, end_addr=19)
+  Readout drain complete: 40/40 readout flits, 0 non-ctrl beats bumped
+
+Comparing cached neuron states to golden file: files/shd_0/dataset/neuron_state_trace_0.txt (timestep 101)
+ASSERT EQUALS SUCCEEDED for signal actual_value: Expected: 5.674805; Received: 5.674805
+ASSERT EQUALS SUCCEEDED for signal actual_value: Expected: 7.941406; Received: 7.941406
+ASSERT EQUALS SUCCEEDED for signal actual_value: Expected: -6.173828; Received: -6.173828
+ASSERT EQUALS SUCCEEDED for signal actual_value: Expected: -5.383789; Received: -5.383789
+ASSERT EQUALS SUCCEEDED for signal actual_value: Expected: 9.144531; Received: 9.144531
+ASSERT EQUALS SUCCEEDED for signal actual_value: Expected: 11.027344; Received: 11.027344
+ASSERT EQUALS SUCCEEDED for signal actual_value: Expected: -14.120117; Received: -14.120117
+ASSERT EQUALS SUCCEEDED for signal actual_value: Expected: 8.238281; Received: 8.238281
+ASSERT EQUALS SUCCEEDED for signal actual_value: Expected: -2.939453; Received: -2.939453
+ASSERT EQUALS SUCCEEDED for signal actual_value: Expected: 5.701172; Received: 5.701172
+ASSERT EQUALS SUCCEEDED for signal actual_value: Expected: 4.474609; Received: 4.474609
+ASSERT EQUALS SUCCEEDED for signal actual_value: Expected: 6.435547; Received: 6.435547
+ASSERT EQUALS SUCCEEDED for signal actual_value: Expected: 9.390625; Received: 9.390625
+ASSERT EQUALS SUCCEEDED for signal actual_value: Expected: 9.756836; Received: 9.756836
+ASSERT EQUALS SUCCEEDED for signal actual_value: Expected: 4.804688; Received: 4.804688
+ASSERT EQUALS SUCCEEDED for signal actual_value: Expected: 4.750000; Received: 4.750000
+ASSERT EQUALS SUCCEEDED for signal actual_value: Expected: -2.998047; Received: -2.998047
+ASSERT EQUALS SUCCEEDED for signal actual_value: Expected: 1.527344; Received: 1.527344
+ASSERT EQUALS SUCCEEDED for signal actual_value: Expected: 0.512695; Received: 0.512695
+ASSERT EQUALS SUCCEEDED for signal actual_value: Expected: 8.591797; Received: 8.591797
+  SUCCESS: All 20 neuron states match at timestep 101
+  Classification sample 0: target=5, predicted=5 (   MATCH)
+
+Issuing INSTR_RESET: neuron state reset (core 1:0)
+
+Issuing INSTR_RESET: neuron state reset (core 1:1)
+
+Issuing INSTR_RESET: neuron state reset (core 0:1)
+
+Resetting UUT for 200 cycles
+
+Dataset shd_0 processing completed
+
+Dataset processing summary:
++--------------------+-----------+------------+----------+-------------+--------------+----------+--------------+-----------+
+|   Experiment       |   Samples |   Accuracy |   Cycles |   AvgCycles |   AvgLat(ms) |   Events |   InitCycles |   Weights |
++====================+===========+============+==========+=============+==============+==========+==============+===========+
+| shd_0              | 1         | 100.0%     | 124551   |    124551.0 |       1.2455 | 5688     | 168868       | 852       |
++--------------------+-----------+------------+----------+-------------+--------------+----------+--------------+-----------+
+
+Testbench completed
+- tb_yana_top.sv:1198: Verilog $finish
+- S i m u l a t i o n   R e p o r t: Verilator 5.049 devel
+- Verilator: $finish at 3ms; walltime 2.173 s; speed 1.474 ms/s
+- Verilator: cpu 1.816 s on 1 threads; allocated 9 MB
+
