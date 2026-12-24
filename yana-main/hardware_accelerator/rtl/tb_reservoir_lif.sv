@@ -4,7 +4,6 @@
 //
 // Options (add to the iverilog command):
 //   -DHANDSHAKE_ONLY  reset + backpressure only, no arithmetic checks (Checkpoint 1)
-//   -DTEST_SPIKE      future checkpoint only, after threshold/reset support is added
 `timescale 1ns/1ps
 
 module tb_reservoir_lif_neuron;
@@ -63,9 +62,7 @@ module tb_reservoir_lif_neuron;
         i_n   = sat(((i * decay) >>> FRAC_BITS) + j);
         v_n   = sat((v * MEMBRANE_DECAY + i_n * CURRENT_GAIN) >>> FRAC_BITS);
         spike = 0;
-`ifdef TEST_SPIKE
         if (v_n >= THRESHOLD) begin spike = 1; v_n = V_RESET; end
-`endif
     endtask
 
     // Inputs change on the falling edge; outputs are sampled after the rising edge.
@@ -214,18 +211,18 @@ module tb_reservoir_lif_neuron;
         check("tick1 spike literal",    s,  1);
         check("tick1 membrane reset",   v1, V_RESET);
         check("tick1 current kept",     i1, 1433);
-    endtask
 
-    task automatic test_membrane();
-        longint v, i, v1, i1;
-        bit s;
-        step("tick 0 burst", 8, 0, 0, 2048, 768, 0, 0, v, i, s);
-        check("tick 0 current", i, 2048);
-        check("tick 0 membrane", v, 768);
-        step("tick 1 residual current", 8, v, i, 0, 768, 1, 0, v1, i1, s);
-        check("tick 1 current", i1, 1536);
-        check("tick 1 membrane", v1, 1248);
-        check("spike output is low in checkpoint 3", s, 0);
+        // Starting at V = 0, the membrane candidate is floor(0.375 * J).
+        // J = 2730 gives 1023, one raw count below threshold.
+        step("below threshold", 8, 0, 0, 2730, 768, 0, 0, v1, i1, s);
+        check("below threshold membrane", v1, 1023);
+        check("below threshold spike", s, 0);
+
+        // J = 2731 gives exactly 1024. Equality should trigger firing.
+        step("at threshold", 8, 0, 0, 2731, 768, 0, 0, v1, i1, s);
+        check("at threshold spike", s, 1);
+        check("at threshold membrane reset", v1, V_RESET);
+        check("at threshold current preserved", i1, 2731);
     endtask
 
     initial begin
@@ -234,11 +231,7 @@ module tb_reservoir_lif_neuron;
 `ifndef HANDSHAKE_ONLY
         test_current_decay();
         test_saturation();
-`ifdef TEST_SPIKE
         test_spike();
-`else
-        test_membrane();
-`endif
 `endif
         if (errors == 0) $display("PASS: %0d checks", checks);
         else             $fatal(1, "FAILED: %0d of %0d checks", errors, checks);

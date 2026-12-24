@@ -27,6 +27,8 @@ localparam int CALC_WIDTH = STATE_WIDTH + FRAC_BITS + 3;
 localparam logic signed [CALC_WIDTH-1:0] STATE_MAX =
     ({{(CALC_WIDTH-1){1'b0}}, 1'b1} << (STATE_WIDTH-1)) - 1;
 localparam logic signed [CALC_WIDTH-1:0] STATE_MIN = -STATE_MAX - 1;
+localparam logic signed [STATE_WIDTH-1:0] SPIKE_THRESHOLD = STATE_WIDTH'(1) <<< FRAC_BITS;
+localparam logic signed [STATE_WIDTH-1:0] MEMBRANE_RESET = '0;
 
 // Test coefficients with FRAC_BITS = 10.
 localparam logic [FRAC_BITS:0] MEMBRANE_DECAY = 896; // 0.875
@@ -35,7 +37,6 @@ localparam logic [FRAC_BITS:0] CURRENT_GAIN   = 384; // 0.375
 // Current decay
 logic signed [CALC_WIDTH-1:0] product, current_sum;
 logic signed [STATE_WIDTH-1:0] next_current;
-
 assign product     = in_current_i * $signed({1'b0, syn_decay_i});
 assign current_sum = (product >>> FRAC_BITS) + CALC_WIDTH'(in_weight_sum_i);
 
@@ -60,6 +61,9 @@ always @* begin
     else                                  next_membrane = membrane_scaled[STATE_WIDTH-1:0];
 end
 
+logic spike_next;
+assign spike_next = (next_membrane >= SPIKE_THRESHOLD);
+
 // Ready/valid output register
 assign in_ready_o = !rst_i && !out_valid_o;
 
@@ -74,10 +78,10 @@ always_ff @(posedge clk_i) begin
     end else if (in_valid_i && in_ready_o) begin
         out_valid_o            <= 1'b1;
         out_id_o               <= in_id_i;
-        out_membrane_o         <= next_membrane;
+        out_membrane_o         <= spike_next ? MEMBRANE_RESET : next_membrane;
         out_current_o          <= next_current;
         out_refractory_until_o <= in_refractory_until_i;
-        out_spike_o            <= 1'b0;   // threshold/reset not implemented yet
+        out_spike_o            <= spike_next;
     end else if (out_valid_o && out_ready_i) begin
         out_valid_o <= 1'b0;
     end
