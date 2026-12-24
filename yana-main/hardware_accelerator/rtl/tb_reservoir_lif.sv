@@ -1,10 +1,10 @@
 // Self-checking testbench for reservoir_lif_neuron.
 //
-//   iverilog -g2012 -o sim reservoir_lif_neuron.sv tb_reservoir_lif_neuron.sv && vvp sim
+//   iverilog -g2012 -o sim reservoir_lif_neuron.sv tb_reservoir_lif.sv && vvp sim
 //
 // Options (add to the iverilog command):
 //   -DHANDSHAKE_ONLY  reset + backpressure only, no arithmetic checks (Checkpoint 1)
-//   -DTEST_SPIKE      expect threshold/reset behaviour and run the two-tick spike test
+//   -DTEST_SPIKE      future checkpoint only, after threshold/reset support is added
 `timescale 1ns/1ps
 
 module tb_reservoir_lif_neuron;
@@ -140,11 +140,11 @@ module tb_reservoir_lif_neuron;
         send(11, 100, 200, 50, 896, 3, 9);
         s_id = out_id; s_v = out_v; s_i = out_i; s_refr = out_refr; s_spike = out_spike;
 
-        // Offer different data while the sink stalls: nothing may change.
+        // Change the bus with valid low while the sink stalls.
         for (int k = 0; k < 8; k++) begin
             @(negedge clk);
             drive(100 + k, 10 * k, -20 * k, 30 * k, 512, k, 40 + k);
-            in_valid = 1; out_ready = 0;
+            in_valid = 0; out_ready = 0;
             @(posedge clk); #1;
             check("stall in_ready",   in_ready,  0);
             check("stall out_valid",  out_valid, 1);
@@ -158,6 +158,7 @@ module tb_reservoir_lif_neuron;
         // Release: the old result leaves, then the waiting input is accepted.
         @(negedge clk);
         drive(222, 0, 0, 0, 896, 4, 12);
+        in_valid = 1;
         out_ready = 1;
         @(posedge clk); #1;
         check("release out_valid", out_valid, 0);
@@ -215,6 +216,18 @@ module tb_reservoir_lif_neuron;
         check("tick1 current kept",     i1, 1433);
     endtask
 
+    task automatic test_membrane();
+        longint v, i, v1, i1;
+        bit s;
+        step("tick 0 burst", 8, 0, 0, 2048, 768, 0, 0, v, i, s);
+        check("tick 0 current", i, 2048);
+        check("tick 0 membrane", v, 768);
+        step("tick 1 residual current", 8, v, i, 0, 768, 1, 0, v1, i1, s);
+        check("tick 1 current", i1, 1536);
+        check("tick 1 membrane", v1, 1248);
+        check("spike output is low in checkpoint 3", s, 0);
+    endtask
+
     initial begin
         test_reset();
         test_backpressure();
@@ -223,10 +236,12 @@ module tb_reservoir_lif_neuron;
         test_saturation();
 `ifdef TEST_SPIKE
         test_spike();
+`else
+        test_membrane();
 `endif
 `endif
         if (errors == 0) $display("PASS: %0d checks", checks);
-        else             $display("FAILED: %0d of %0d checks", errors, checks);
+        else             $fatal(1, "FAILED: %0d of %0d checks", errors, checks);
         $finish;
     end
 

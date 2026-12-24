@@ -37,9 +37,9 @@ logic signed [CALC_WIDTH-1:0] product, current_sum;
 logic signed [STATE_WIDTH-1:0] next_current;
 
 assign product     = in_current_i * $signed({1'b0, syn_decay_i});
-assign current_sum = (product >>> FRAC_BITS) + in_weight_sum_i;
+assign current_sum = (product >>> FRAC_BITS) + CALC_WIDTH'(in_weight_sum_i);
 
-always_comb begin
+always @* begin
     if (current_sum > STATE_MAX)      next_current = STATE_MAX[STATE_WIDTH-1:0];
     else if (current_sum < STATE_MIN) next_current = STATE_MIN[STATE_WIDTH-1:0];
     else                              next_current = current_sum[STATE_WIDTH-1:0];
@@ -54,7 +54,7 @@ assign current_drive    = next_current  * $signed({1'b0, CURRENT_GAIN});
 assign membrane_sum     = membrane_product + current_drive;
 assign membrane_scaled  = membrane_sum >>> FRAC_BITS;
 
-always_comb begin
+always @* begin
     if (membrane_scaled > STATE_MAX)      next_membrane = STATE_MAX[STATE_WIDTH-1:0];
     else if (membrane_scaled < STATE_MIN) next_membrane = STATE_MIN[STATE_WIDTH-1:0];
     else                                  next_membrane = membrane_scaled[STATE_WIDTH-1:0];
