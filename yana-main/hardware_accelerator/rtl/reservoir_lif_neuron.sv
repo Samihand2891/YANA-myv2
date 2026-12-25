@@ -29,6 +29,8 @@ localparam logic signed [CALC_WIDTH-1:0] STATE_MAX =
 localparam logic signed [CALC_WIDTH-1:0] STATE_MIN = -STATE_MAX - 1;
 localparam logic signed [STATE_WIDTH-1:0] SPIKE_THRESHOLD = STATE_WIDTH'(1) <<< FRAC_BITS;
 localparam logic signed [STATE_WIDTH-1:0] MEMBRANE_RESET = '0;
+// A spike at tick k blocks k+1 through k+3.
+localparam logic [TICK_WIDTH-1:0] REFRACTORY_INTERVAL = TICK_WIDTH'(4);
 
 // Test coefficients with FRAC_BITS = 10.
 localparam logic [FRAC_BITS:0] MEMBRANE_DECAY = 896; // 0.875
@@ -61,8 +63,10 @@ always @* begin
     else                                  next_membrane = membrane_scaled[STATE_WIDTH-1:0];
 end
 
-logic spike_next;
-assign spike_next = (next_membrane >= SPIKE_THRESHOLD);
+logic refractory_active, spike_next;
+// The logical tick counter must not wrap within a trial.
+assign refractory_active = (in_tick_i < in_refractory_until_i);
+assign spike_next = !refractory_active && (next_membrane >= SPIKE_THRESHOLD);
 
 // Ready/valid output register
 assign in_ready_o = !rst_i && !out_valid_o;
@@ -78,9 +82,10 @@ always_ff @(posedge clk_i) begin
     end else if (in_valid_i && in_ready_o) begin
         out_valid_o            <= 1'b1;
         out_id_o               <= in_id_i;
-        out_membrane_o         <= spike_next ? MEMBRANE_RESET : next_membrane;
+        out_membrane_o         <= (refractory_active || spike_next) ? MEMBRANE_RESET : next_membrane;
         out_current_o          <= next_current;
-        out_refractory_until_o <= in_refractory_until_i;
+        out_refractory_until_o <= spike_next ? (in_tick_i + REFRACTORY_INTERVAL)
+                                            : in_refractory_until_i;
         out_spike_o            <= spike_next;
     end else if (out_valid_o && out_ready_i) begin
         out_valid_o <= 1'b0;

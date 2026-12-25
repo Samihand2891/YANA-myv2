@@ -1,6 +1,6 @@
 // Self-checking testbench for reservoir_lif_neuron.
 //
-//   iverilog -g2012 -o sim reservoir_lif_neuron.sv tb_reservoir_lif.sv && vvp sim
+//   iverilog -g2012 -o sim reservoir_lif_neuron.sv tb_reservoir_lif_neuron.sv && vvp sim
 //
 // Options (add to the iverilog command):
 //   -DHANDSHAKE_ONLY  reset + backpressure only, no arithmetic checks (Checkpoint 1)
@@ -58,11 +58,19 @@ module tb_reservoir_lif_neuron;
     // Reference model: current first, then membrane using the NEW current.
     // >>> rounds toward minus infinity, like the RTL.
     task automatic model(input longint v, i, j, decay,
-                         output longint v_n, i_n, output bit spike);
+                         input int tick, refr,
+                         output longint v_n, i_n, output bit spike, output int refr_n);
         i_n   = sat(((i * decay) >>> FRAC_BITS) + j);
         v_n   = sat((v * MEMBRANE_DECAY + i_n * CURRENT_GAIN) >>> FRAC_BITS);
         spike = 0;
-        if (v_n >= THRESHOLD) begin spike = 1; v_n = V_RESET; end
+        refr_n = refr;
+        if (tick < refr) begin
+            v_n = V_RESET;
+        end else if (v_n >= THRESHOLD) begin
+            spike = 1;
+            v_n = V_RESET;
+            refr_n = tick + 4;
+        end
     endtask
 
     // Inputs change on the falling edge; outputs are sampled after the rising edge.
@@ -101,12 +109,13 @@ module tb_reservoir_lif_neuron;
                         input int tick, refr, output longint v_o, i_o, output bit spike_o);
         longint v_e, i_e;
         bit s_e;
-        model(v, i, j, decay, v_e, i_e, s_e);
+        int refr_e;
+        model(v, i, j, decay, tick, refr, v_e, i_e, s_e, refr_e);
         send(id, v, i, j, decay, tick, refr);
         check({name, " id"},         out_id,           id);
         check({name, " current"},    $signed(out_i),   i_e);
         check({name, " membrane"},   $signed(out_v),   v_e);
-        check({name, " refractory"}, out_refr,         refr);
+        check({name, " refractory"}, out_refr,         refr_e);
         check({name, " spike"},      out_spike,        s_e);
         v_o = $signed(out_v); i_o = $signed(out_i); spike_o = out_spike;
         consume();
@@ -225,6 +234,47 @@ module tb_reservoir_lif_neuron;
         check("at threshold current preserved", i1, 2731);
     endtask
 
+
+    task automatic refractory_period();
+    longint membrane ,current , expected_current;
+    int expiry =0;
+
+    membrane =0;
+    current =0;
+    expiry=0;
+
+    for (int tick =10; tick<=14; tick++) begin
+        send(8, membrane , current ,3072 , 768 ,tick , expiry);
+
+        case(tick)
+
+        10 : expected_current = 3072;
+        11: expected_current = 5376;
+        12: expected_current = 7104;
+        13: expected_current = 8400;
+        14: expected_current = 9372;
+
+        endcase
+
+        check($sformatf("tick %0d current", tick),
+              $signed(out_i), expected_current);
+        check($sformatf("tick %0d membrane at reset", tick),
+              $signed(out_v), V_RESET);
+        check($sformatf("tick %0d spike", tick),
+              out_spike, (tick == 10 || tick == 14));
+        check($sformatf("tick %0d expiry", tick),
+              out_refr, (tick == 14 ? 18 : 14));
+
+        // Feed the DUT's returned state into the next biological tick.
+        membrane = $signed(out_v);
+        current  = $signed(out_i);
+        expiry   = out_refr;
+        consume();
+    end
+
+    
+    endtask
+
     initial begin
         test_reset();
         test_backpressure();
@@ -232,6 +282,7 @@ module tb_reservoir_lif_neuron;
         test_current_decay();
         test_saturation();
         test_spike();
+        refractory_period();
 `endif
         if (errors == 0) $display("PASS: %0d checks", checks);
         else             $fatal(1, "FAILED: %0d of %0d checks", errors, checks);
@@ -241,5 +292,10 @@ module tb_reservoir_lif_neuron;
     initial begin
         #100000;
         $fatal(1, "timeout");
+    end
+
+    initial begin
+    $dumpfile("reservoir_lif.vcd");
+    $dumpvars(0, tb_reservoir_lif_neuron);
     end
 endmodule
