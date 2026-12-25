@@ -7,6 +7,7 @@ module NeuronWrapper #(
   parameter CORE_ID_Y   = 0,
   parameter EMIT_SPIKES = 1,
   parameter LEAK_STATES = 1,
+  parameter bit RESERVOIR_MODE = 1'b0,
   parameter NEURON_STATE_INIT_FILE = "",
   parameter TIMESTEP_RAM_INIT_FILE = "",
 
@@ -229,13 +230,19 @@ module NeuronWrapper #(
   // Stage 1: Neuron State Lookup
   //============================================================================
 
+  localparam int RESERVOIR_STATE_WIDTH = NEURON_STATE_DATA_WIDTH + TIMESTEP_WIDTH;
+  logic [RESERVOIR_STATE_WIDTH-1:0] reservoir_state_read, reservoir_state_in;
+  logic signed [NEURON_STATE_DATA_WIDTH-1:0] reservoir_current_out;
+  logic [TIMESTEP_WIDTH-1:0] reservoir_expiry_out;
+  logic reservoir_ram_awake, neuron_commit;
+
   logic stage1_busy_q;
   logic stage1_output_ready, stage1_output_ready_q;
   logic stage1_output_valid, stage1_output_valid_q, stage1_output_valid_qq;
   logic [((HOT_NEURON_FIFO_DATA_WIDTH +
            WEIGHT_SUM_DATA_WIDTH +
            NEURON_STATE_DATA_WIDTH +
-           TIMESTEP_RAM_DATA_WIDTH)
+           TIMESTEP_RAM_DATA_WIDTH + RESERVOIR_STATE_WIDTH)
            -1):0] stage1_output_data, stage1_output_data_qq;
   
   logic [HOT_NEURON_FIFO_DATA_WIDTH-1:0] stage1_neuron_addr_q;
@@ -253,7 +260,7 @@ module NeuronWrapper #(
       if (!stage1_output_ready && stage1_output_ready_q) begin
         stage1_output_valid_q  <= 1'b0;
         stage1_output_valid_qq <= stage1_output_valid_q;
-        stage1_output_data_qq  <= {stage1_neuron_addr_q,
+        stage1_output_data_qq  <= {reservoir_state_read, stage1_neuron_addr_q,
                                    weight_sum_ram_data_i,
                                    state_ram_data_out,
                                    timestep_ram_data_out};
@@ -264,7 +271,7 @@ module NeuronWrapper #(
         stage1_output_valid_q  <= input_skid_output_valid;
         stage1_output_valid_qq <= stage1_output_valid_q;
         stage1_neuron_addr_q   <= input_skid_output_data;
-        stage1_output_data_qq  <= {stage1_neuron_addr_q,
+        stage1_output_data_qq  <= {reservoir_state_read, stage1_neuron_addr_q,
                                    weight_sum_ram_data_i,
                                    state_ram_data_out,
                                    timestep_ram_data_out};
@@ -285,7 +292,7 @@ module NeuronWrapper #(
 
   assign stage1_output_valid = (stage1_busy_q) ? stage1_output_valid_qq :
                                 /*default*/      stage1_output_valid_q;
-  assign stage1_output_data  = (stage1_busy_q) ? stage1_output_data_qq  : {stage1_neuron_addr_q,
+  assign stage1_output_data  = (stage1_busy_q) ? stage1_output_data_qq  : {reservoir_state_read, stage1_neuron_addr_q,
                                                                           weight_sum_ram_data_i,
                                                                           state_ram_data_out,
                                                                           timestep_ram_data_out};
@@ -306,14 +313,14 @@ module NeuronWrapper #(
   logic [((HOT_NEURON_FIFO_DATA_WIDTH +
            WEIGHT_SUM_DATA_WIDTH +
            NEURON_STATE_DATA_WIDTH +
-           TIMESTEP_RAM_DATA_WIDTH)
+           TIMESTEP_RAM_DATA_WIDTH + RESERVOIR_STATE_WIDTH)
            -1):0] inter_skid1_output_data;
 
   Pipeline_Skid_Buffer #(
     .WORD_WIDTH(HOT_NEURON_FIFO_DATA_WIDTH +
                 WEIGHT_SUM_DATA_WIDTH +
                 NEURON_STATE_DATA_WIDTH +
-                TIMESTEP_RAM_DATA_WIDTH),
+                TIMESTEP_RAM_DATA_WIDTH + RESERVOIR_STATE_WIDTH),
     .CIRCULAR_BUFFER(0)
   ) u_inter_skid_buffer_1 (
     .clock       (clk_i),
@@ -343,6 +350,10 @@ module NeuronWrapper #(
   // Stage 2: Feed LIF Neuron
   //============================================================================
 
+  localparam int OFFSET_RESERVOIR_STATE = OFFSET_NEURON_ID + HOT_NEURON_FIFO_DATA_WIDTH;
+  assign reservoir_state_in =
+      inter_skid1_output_data[OFFSET_RESERVOIR_STATE +: RESERVOIR_STATE_WIDTH];
+
   logic                               stage2_output_ready;
   logic                               stage2_output_valid;
   logic [NEURON_STATE_ADDR_WIDTH-1:0] stage2_output_data;
@@ -357,7 +368,8 @@ module NeuronWrapper #(
   assign inst_neuron_in_timesteps_d  = (ctrl_pipeline_pending_past_d) ? forced_update_in_data.timestep - inter_skid1_output_data_timestep :
                                        /*default*/                      timestep_i - inter_skid1_output_data_timestep;
 
-  assign weight_sum_ram_we_o    = inter_skid1_output_valid;
+  assign weight_sum_ram_we_o    = inter_skid1_output_valid
+                                 && (!RESERVOIR_MODE || inter_skid1_output_ready);
   assign weight_sum_ram_waddr_o = inter_skid1_output_data_neuron_id;
   assign weight_sum_ram_data_o  = '0;
 
@@ -365,10 +377,12 @@ module NeuronWrapper #(
   assign stage2_output_valid     = inst_neuron_out_valid_d && inst_neuron_out_spike_d;
   assign stage2_output_data      = inst_neuron_out_id_d;
 
-  assign state_ram_write_en_q      = (state_q == CTRL_STATE_RESET) ? ram_addr_gen_valid : inst_neuron_out_valid_d;
+  assign neuron_commit = inst_neuron_out_valid_d
+                      && (!RESERVOIR_MODE || inst_neuron_out_ready_d);
+  assign state_ram_write_en_q      = (state_q == CTRL_STATE_RESET) ? ram_addr_gen_valid : neuron_commit;
   assign state_ram_write_addr_q    = (state_q == CTRL_STATE_RESET) ? ram_addr_gen_addr  : inst_neuron_out_id_d;
   assign state_ram_data_in_q       = (state_q == CTRL_STATE_RESET) ? '0                 : inst_neuron_out_state_d;
-  assign timestep_ram_write_en_q   = (state_q == CTRL_STATE_RESET) ? ram_addr_gen_valid : inst_neuron_out_valid_d;
+  assign timestep_ram_write_en_q   = (state_q == CTRL_STATE_RESET) ? ram_addr_gen_valid : neuron_commit;
   assign timestep_ram_write_addr_q = (state_q == CTRL_STATE_RESET) ? ram_addr_gen_addr  : inst_neuron_out_id_d;
   assign timestep_ram_data_in_q    = (state_q == CTRL_STATE_RESET) ? '0                 : timestep_i;
 
@@ -402,34 +416,89 @@ module NeuronWrapper #(
   // Neuron Instantiation
   //============================================================================
 
-  LifNeuron #(
-      .EMIT_SPIKES(EMIT_SPIKES),
-      .LEAK_STATES(LEAK_STATES)
-  ) u_lif_neuron (
-      .clk_i (clk_i),
-      .rst_i (rst_i),
-      .done_o(inst_neuron_done),
+  generate
+    if (!RESERVOIR_MODE) begin : gen_standard_neuron
+    LifNeuron #(
+        .EMIT_SPIKES(EMIT_SPIKES),
+        .LEAK_STATES(LEAK_STATES)
+    ) u_lif_neuron (
+        .clk_i (clk_i),
+        .rst_i (rst_i),
+        .done_o(inst_neuron_done),
 
-      .in_ready_o     (inst_neuron_in_ready_d),
-      .in_valid_i     (inst_neuron_in_valid_d),
-      .in_id_i        (inst_neuron_in_id_d),
-      .in_state_i     (inst_neuron_in_state_d),
-      .in_weight_sum_i(inst_neuron_in_weight_sum_d),
-      .in_timesteps_i (inst_neuron_in_timesteps_d),
+        .in_ready_o     (inst_neuron_in_ready_d),
+        .in_valid_i     (inst_neuron_in_valid_d),
+        .in_id_i        (inst_neuron_in_id_d),
+        .in_state_i     (inst_neuron_in_state_d),
+        .in_weight_sum_i(inst_neuron_in_weight_sum_d),
+        .in_timesteps_i (inst_neuron_in_timesteps_d),
 
-      .out_ready_i(inst_neuron_out_ready_d),
-      .out_valid_o(inst_neuron_out_valid_d),
-      .out_id_o   (inst_neuron_out_id_d),
-      .out_state_o(inst_neuron_out_state_d),
-      .out_spike_o(inst_neuron_out_spike_d),
+        .out_ready_i(inst_neuron_out_ready_d),
+        .out_valid_o(inst_neuron_out_valid_d),
+        .out_id_o   (inst_neuron_out_id_d),
+        .out_state_o(inst_neuron_out_state_d),
+        .out_spike_o(inst_neuron_out_spike_d),
 
-      .ram_leak_write_en_i(leak_lut_we_i),
-      .ram_leak_addr_i    (leak_lut_addr_i),
-      .ram_leak_data_i    (leak_lut_data_i),
+        .ram_leak_write_en_i(leak_lut_we_i),
+        .ram_leak_addr_i    (leak_lut_addr_i),
+        .ram_leak_data_i    (leak_lut_data_i),
 
-      .spike_threshold_i(threshold_reg_data_out),
-      .tau_mem_inv_i    (tau_mem_inv_reg_data_out)
-  );
+        .spike_threshold_i(threshold_reg_data_out),
+        .tau_mem_inv_i    (tau_mem_inv_reg_data_out)
+    );
+      assign reservoir_state_read  = '0;
+      assign reservoir_current_out = '0;
+      assign reservoir_expiry_out  = '0;
+      assign reservoir_ram_awake   = 1'b1;
+end else begin : gen_reservoir_neuron
+      assign inst_neuron_done = !inst_neuron_out_valid_d;
+
+      reservoir_lif_neuron #(
+        .ID_WIDTH        (NEURON_STATE_ADDR_WIDTH),
+        .STATE_WIDTH     (NEURON_STATE_DATA_WIDTH),
+        .WEIGHT_SUM_WIDTH(WEIGHT_SUM_DATA_WIDTH),
+        .TICK_WIDTH      (TIMESTEP_WIDTH),
+        .FRAC_BITS       (NEURON_STATE_WIDTH_FRACTIONALS_G)
+      ) u_reservoir_lif_neuron (
+        .clk_i                 (clk_i),
+        .rst_i                 (rst_i),
+        .in_valid_i            (inst_neuron_in_valid_d),
+        .in_ready_o            (inst_neuron_in_ready_d),
+        .in_id_i               (inst_neuron_in_id_d),
+        .in_membrane_i         ($signed(inst_neuron_in_state_d)),
+        .in_current_i          ($signed(reservoir_state_in[
+                                 TIMESTEP_WIDTH +: NEURON_STATE_DATA_WIDTH])),
+        .in_weight_sum_i       ($signed(inst_neuron_in_weight_sum_d)),
+        .in_tick_i             (timestep_i),
+        .in_refractory_until_i (reservoir_state_in[TIMESTEP_WIDTH-1:0]),
+        .syn_decay_i           (11'd768),
+        .out_valid_o           (inst_neuron_out_valid_d),
+        .out_ready_i           (inst_neuron_out_ready_d),
+        .out_id_o              (inst_neuron_out_id_d),
+        .out_membrane_o        (inst_neuron_out_state_d),
+        .out_current_o         (reservoir_current_out),
+        .out_refractory_until_o(reservoir_expiry_out),
+        .out_spike_o           (inst_neuron_out_spike_d)
+      );
+
+      DualPortRamSimple #(
+        .VENDOR    (VENDOR),
+        .ADDR_WIDTH(NEURON_STATE_ADDR_WIDTH),
+        .DATA_WIDTH(RESERVOIR_STATE_WIDTH)
+      ) u_reservoir_state_ram (
+        .clk_i       (clk_i),
+        .read_en_i   (state_ram_read_en_q),
+        .read_addr_i (state_ram_read_addr_q),
+        .data_o      (reservoir_state_read),
+        .write_en_i  (state_ram_write_en_q),
+        .write_addr_i(state_ram_write_addr_q),
+        .data_i      ((state_q == CTRL_STATE_RESET)
+                      ? '0 : {reservoir_current_out, reservoir_expiry_out}),
+        .sleep_i     (state_ram_sleep),
+        .awake_o     (reservoir_ram_awake)
+      );
+    end
+  endgenerate
 
   //============================================================================
   // Memory Instantiations
@@ -724,7 +793,7 @@ module NeuronWrapper #(
   // Signal Assignments
   //============================================================================
   
-  assign all_memories_awake = state_ram_awake && timestep_ram_awake;
+  assign all_memories_awake = state_ram_awake && timestep_ram_awake && reservoir_ram_awake;
   
   assign data_pipeline_done_d         = ~hot_neuron_in_valid_i &&
                                         ~input_skid_output_valid &&
