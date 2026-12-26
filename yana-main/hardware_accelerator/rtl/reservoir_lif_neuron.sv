@@ -3,16 +3,16 @@
 module reservoir_lif_neuron #(
     parameter int ID_WIDTH = 10,
     parameter int STATE_WIDTH = 20,
-    parameter int WEIGHT_SUM_WIDTH = STATE_WIDTH,
     parameter int TICK_WIDTH = 16,
     parameter int FRAC_BITS = 10
+    parameter int WEIGHT_SUM_WIDTH = STATE_WIDTH
 ) (
     input logic clk_i, rst_i,
     input logic in_valid_i,
     output logic in_ready_o,
     input logic [ID_WIDTH-1:0] in_id_i,
-    input logic signed [STATE_WIDTH-1:0] in_membrane_i, in_current_i,
-    input logic signed [WEIGHT_SUM_WIDTH-1:0] in_weight_sum_i,
+    input logic signed [STATE_WIDTH-1:0] in_membrane_i, in_current_i, 
+    input logic signed [WEIGHT_SUM_WIDTH-1 :0] in_weight_sum_i,
     input logic [TICK_WIDTH-1:0] in_tick_i, in_refractory_until_i,
     input logic [FRAC_BITS:0] syn_decay_i,
 
@@ -26,8 +26,10 @@ module reservoir_lif_neuron #(
 
 // Constants and signals live at module scope so the whole module can see them.
 localparam int PRODUCT_CALC_WIDTH = STATE_WIDTH + FRAC_BITS + 3;
-localparam int CALC_WIDTH = (PRODUCT_CALC_WIDTH > WEIGHT_SUM_WIDTH + 1)
-                         ? PRODUCT_CALC_WIDTH : WEIGHT_SUM_WIDTH + 1;
+localparam int CALC_WIDTH =
+    (PRODUCT_CALC_WIDTH > WEIGHT_SUM_WIDTH + 1)
+    ? PRODUCT_CALC_WIDTH
+    : WEIGHT_SUM_WIDTH + 1;
 localparam logic signed [CALC_WIDTH-1:0] STATE_MAX =
     ({{(CALC_WIDTH-1){1'b0}}, 1'b1} << (STATE_WIDTH-1)) - 1;
 localparam logic signed [CALC_WIDTH-1:0] STATE_MIN = -STATE_MAX - 1;
