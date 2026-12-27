@@ -54,6 +54,7 @@ tb_yana_top.sv
 ../../rtl/elements/word_reducer.sv
 ../../rtl/lif_neuron.sv
 ../../rtl/reservoir_lif_neuron.sv
+../../rtl/reservoir_scan_scheduler.sv
 ../../rtl/mem/dual_port_ram_simple_ping_pong.sv
 ../../rtl/mem/dual_port_ram_simple.sv
 ../../rtl/mem/mem_init_unit.sv

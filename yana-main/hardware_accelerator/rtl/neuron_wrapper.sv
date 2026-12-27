@@ -82,7 +82,9 @@ module NeuronWrapper #(
 
   input  logic        state_readout_out_ready_i,
   output logic        state_readout_out_valid_o,
-  output pkt_noc_ro_s state_readout_out_data_o
+  output pkt_noc_ro_s state_readout_out_data_o,
+  output logic                              update_commit_o,
+  output logic [NEURON_STATE_ADDR_WIDTH-1:0] update_commit_id_o
 );
 
   //============================================================================
@@ -379,6 +381,8 @@ module NeuronWrapper #(
 
   assign neuron_commit = inst_neuron_out_valid_d
                       && (!RESERVOIR_MODE || inst_neuron_out_ready_d);
+  assign update_commit_o = (state_q == PROCESSING) && neuron_commit;
+  assign update_commit_id_o = inst_neuron_out_id_d;
   assign state_ram_write_en_q      = (state_q == CTRL_STATE_RESET) ? ram_addr_gen_valid : neuron_commit;
   assign state_ram_write_addr_q    = (state_q == CTRL_STATE_RESET) ? ram_addr_gen_addr  : inst_neuron_out_id_d;
   assign state_ram_data_in_q       = (state_q == CTRL_STATE_RESET) ? '0                 : inst_neuron_out_state_d;

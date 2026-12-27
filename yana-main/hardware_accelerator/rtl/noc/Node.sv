@@ -504,7 +504,11 @@ module Node #(
     .packet_in_data_i (router_to_core_data),
     .packet_out_ready_i(core_to_router_ready),
     .packet_out_valid_o(core_to_router_valid),
-    .packet_out_data_o (core_to_router_data)
+    .packet_out_data_o (core_to_router_data),
+    .scan_start_valid_i(1'b0),
+    .scan_start_ready_o(),
+    .scan_busy_o(),
+    .scan_done_o()
   );
 
   Router #(

@@ -4,14 +4,14 @@ module reservoir_lif_neuron #(
     parameter int ID_WIDTH = 10,
     parameter int STATE_WIDTH = 20,
     parameter int TICK_WIDTH = 16,
-    parameter int FRAC_BITS = 10
+    parameter int FRAC_BITS = 10,
     parameter int WEIGHT_SUM_WIDTH = STATE_WIDTH
 ) (
     input logic clk_i, rst_i,
     input logic in_valid_i,
     output logic in_ready_o,
     input logic [ID_WIDTH-1:0] in_id_i,
-    input logic signed [STATE_WIDTH-1:0] in_membrane_i, in_current_i, 
+    input logic signed [STATE_WIDTH-1:0] in_membrane_i, in_current_i,
     input logic signed [WEIGHT_SUM_WIDTH-1 :0] in_weight_sum_i,
     input logic [TICK_WIDTH-1:0] in_tick_i, in_refractory_until_i,
     input logic [FRAC_BITS:0] syn_decay_i,

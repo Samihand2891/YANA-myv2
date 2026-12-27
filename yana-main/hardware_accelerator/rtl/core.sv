@@ -29,7 +29,9 @@ module Core #(
   parameter MESH_PACKET_ADDR_WIDTH         = MESH_PACKET_ADDR_WIDTH_G,
   parameter MESH_PACKET_DX_WIDTH           = MESH_PACKET_DX_WIDTH_G,
   parameter MESH_PACKET_DY_WIDTH           = MESH_PACKET_DY_WIDTH_G,
-  parameter MESH_PACKET_DATA_WIDTH_X       = MESH_PACKET_DATA_WIDTH_X_G
+  parameter MESH_PACKET_DATA_WIDTH_X       = MESH_PACKET_DATA_WIDTH_X_G,
+  parameter bit RESERVOIR_MODE = 1'b0,
+  parameter int RESERVOIR_NEURON_COUNT = 4
 ) (
   input  logic                      clk_i,
   input  logic                      rst_i,
@@ -45,12 +47,21 @@ module Core #(
 
   input  logic                packet_out_ready_i,
   output logic                packet_out_valid_o,
-  output pkt_noc_event_data_s packet_out_data_o
+  output pkt_noc_event_data_s packet_out_data_o,
+
+  input  logic scan_start_valid_i,
+  output logic scan_start_ready_o,
+  output logic scan_busy_o,
+  output logic scan_done_o
 );
 
   //============================================================================
   // Signal Declarations
   //============================================================================
+  localparam bit USE_RESERVOIR = RESERVOIR_MODE && (CORE == "FULL");
+
+  logic scan_id_valid, scan_id_ready;
+  logic [CORE_NEURON_ID_WIDTH-1:0] scan_id;
 
   logic core_done_d;
   logic core_idle_d;
@@ -539,11 +550,56 @@ module Core #(
 
   generate
     if (CORE_TYPE == "FULL" || CORE_TYPE == "OUTPUT") begin : gen_neuron
+      logic wrapper_id_ready;
+      logic wrapper_commit;
+      logic [CORE_NEURON_ID_WIDTH-1:0] wrapper_commit_id;
+
+      assign scan_id_ready = USE_RESERVOIR && wrapper_id_ready;
+
+      assign gen_synapse_neuron_signals.hot_neurons_fifo_output_ready =
+      !USE_RESERVOIR && wrapper_id_ready;
+
+      if (USE_RESERVOIR) begin : gen_scan
+       logic scheduler_start_ready;
+       logic scan_allowed;
+      end
+
+      assign scan_allowed =
+      enable_i && !init_i
+      && !gen_ts_det_toggle.core_came_out_of_reset_q
+      && gen_synapse_neuron_signals.neuron_done;
+
+     assign scan_start_ready_o = scheduler_start_ready && scan_allowed;
+
+    ReservoirScanScheduler #(
+    .ID_WIDTH     (CORE_NEURON_ID_WIDTH),
+    .NEURON_COUNT (RESERVOIR_NEURON_COUNT)
+      ) u_scan (
+    .clk_i         (clk_i),
+    .rst_i         (rst_i),
+    .start_valid_i (scan_start_valid_i && scan_allowed),
+    .start_ready_o (scheduler_start_ready),
+    .id_valid_o    (scan_id_valid),
+    .id_ready_i    (scan_id_ready),
+    .id_o          (scan_id),
+    .commit_i      (wrapper_commit && (wrapper_commit_id == scan_id)),
+    .busy_o        (scan_busy_o),
+    .done_o        (scan_done_o)
+      );
+    end else begin : gen_no_scan
+    assign scan_id_valid     = 1'b0;
+    assign scan_id           = '0;
+    assign scan_start_ready_o = 1'b0;
+    assign scan_busy_o        = 1'b0;
+    assign scan_done_o        = 1'b0;
+    end
+      
       NeuronWrapper #(
         .CORE_ID_X  (CORE_ID_X),
         .CORE_ID_Y  (CORE_ID_Y),
         .EMIT_SPIKES(CORE_TYPE == "FULL" ? 1 : 0),
-        .LEAK_STATES(CORE_TYPE == "FULL" ? 1 : 0)
+        .LEAK_STATES(CORE_TYPE == "FULL" ? 1 : 0),
+        .RESERVOIR_MODE(USE_RESERVOIR)
       ) u_neuron_wrapper (
         .clk_i                     (clk_i),
         .rst_i                     (rst_i),
@@ -552,10 +608,17 @@ module Core #(
         .timestep_i                (timestep_i),
         .core_came_out_of_reset_i  (gen_ts_det_toggle.core_came_out_of_reset_q),
         .done_o                    (gen_synapse_neuron_signals.neuron_done),
-        .hot_neuron_in_ready_o     (gen_synapse_neuron_signals.hot_neurons_fifo_output_ready),
-        .hot_neuron_in_valid_i     (gen_synapse_neuron_signals.hot_neurons_fifo_output_valid),
-        .hot_neuron_in_data_i      (gen_synapse_neuron_signals.hot_neurons_fifo_output_data),
-        .spiking_neuron_out_ready_i(gen_synapse_neuron_signals.spiking_neurons_fifo_input_ready),
+         .done_o                (gen_synapse_neuron_signals.neuron_done),
+        .hot_neuron_in_ready_o (wrapper_id_ready),
+         .hot_neuron_in_valid_i (USE_RESERVOIR
+                         ? scan_id_valid
+                         : gen_synapse_neuron_signals.hot_neurons_fifo_output_valid),
+          .hot_neuron_in_data_i  (USE_RESERVOIR
+                         ? scan_id
+                         : gen_synapse_neuron_signals.hot_neurons_fifo_output_data),
+          .update_commit_o      (wrapper_commit),
+          .update_commit_id_o   (wrapper_commit_id),
+         .spiking_neuron_out_ready_i(gen_synapse_neuron_signals.spiking_neurons_fifo_input_ready),
         .spiking_neuron_out_valid_o(gen_synapse_neuron_signals.spiking_neurons_fifo_input_valid),
         .spiking_neuron_out_data_o (gen_synapse_neuron_signals.spiking_neurons_fifo_input_data),
         .weight_sum_ram_we_o       (gen_synapse_neuron_signals.weight_sum_port_b_we),
