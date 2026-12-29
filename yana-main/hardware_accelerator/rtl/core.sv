@@ -3,11 +3,11 @@
 `include "global_params.vh"
 
 module Core #(
-  parameter CORE_TYPE = "FULL",
+  parameter string CORE_TYPE = "FULL",
   parameter CORE_ID_X = 0,
   parameter CORE_ID_Y = 0,
 
-  parameter VENDOR                         = VENDOR_G,
+  parameter string VENDOR                  = `VENDOR_STRING_G,
   parameter TIMESTEP_WIDTH                 = TIMESTEP_WIDTH_G,
   parameter CORE_FEEDBACK_DATA_WIDTH       = CORE_EVENT_WIDTH_G,
   parameter CORE_NEURON_ID_WIDTH           = CORE_NEURON_ID_WIDTH_G,
@@ -58,7 +58,7 @@ module Core #(
   //============================================================================
   // Signal Declarations
   //============================================================================
-  localparam bit USE_RESERVOIR = RESERVOIR_MODE && (CORE == "FULL");
+  localparam bit USE_RESERVOIR = RESERVOIR_MODE && (CORE_TYPE == "FULL");
 
   logic scan_id_valid, scan_id_ready;
   logic [CORE_NEURON_ID_WIDTH-1:0] scan_id;
@@ -121,7 +121,7 @@ module Core #(
       logic [$clog2(CYCLES_RAISE_SLEEP+1)-1:0] sleep_counter_q, sleep_counter_d;
     end
     if (CORE_TYPE == "FULL") begin : gen_full_core_signals
-      logic tx_done;
+      logic tx_done, rx_merge_busy, tx_merge_busy;
       logic                                feedback_fifo_output_ready;
       logic                                feedback_fifo_output_valid;
       logic [CORE_FEEDBACK_DATA_WIDTH-1:0] feedback_fifo_output_data;
@@ -512,7 +512,8 @@ module Core #(
         .input_data  ({gen_full_core_signals.feedback_fifo_output_data,  rx_branch_to_main}),
         .output_ready(rx_merge_out_ready),
         .output_valid(rx_merge_out_valid),
-        .output_data (rx_merge_out_data)
+        .output_data (rx_merge_out_data),
+        .busy_o      (gen_full_core_signals.rx_merge_busy)
       );
     end else begin : gen_no_rx_merge
       assign rx_branch_out_ready[0] = rx_merge_out_ready;
@@ -523,7 +524,7 @@ module Core #(
 
   generate
     if (CORE_TYPE == "FULL" || CORE_TYPE == "OUTPUT") begin : gen_synapse
-      Synapse u_synapse (
+      Synapse #(.VENDOR(VENDOR)) u_synapse (
         .clk_i                 (clk_i),
         .rst_i                 (rst_i),
         .enable_i              (enable_i),
@@ -562,7 +563,6 @@ module Core #(
       if (USE_RESERVOIR) begin : gen_scan
        logic scheduler_start_ready;
        logic scan_allowed;
-      end
 
       assign scan_allowed =
       enable_i && !init_i
@@ -595,6 +595,7 @@ module Core #(
     end
       
       NeuronWrapper #(
+        .VENDOR(VENDOR),
         .CORE_ID_X  (CORE_ID_X),
         .CORE_ID_Y  (CORE_ID_Y),
         .EMIT_SPIKES(CORE_TYPE == "FULL" ? 1 : 0),
@@ -608,7 +609,6 @@ module Core #(
         .timestep_i                (timestep_i),
         .core_came_out_of_reset_i  (gen_ts_det_toggle.core_came_out_of_reset_q),
         .done_o                    (gen_synapse_neuron_signals.neuron_done),
-         .done_o                (gen_synapse_neuron_signals.neuron_done),
         .hot_neuron_in_ready_o (wrapper_id_ready),
          .hot_neuron_in_valid_i (USE_RESERVOIR
                          ? scan_id_valid
@@ -652,7 +652,7 @@ module Core #(
 
   generate
     if (CORE_TYPE == "FULL" || CORE_TYPE == "INPUT") begin : gen_axon
-      Axon u_axon (
+      Axon #(.VENDOR(VENDOR)) u_axon (
         .clk_i                    (clk_i),
         .rst_i                    (rst_i),
         .enable_i                 (enable_i),
@@ -694,7 +694,7 @@ module Core #(
 
       assign gen_full_core_signals.output_branch_ready[0] = gen_full_core_signals.event_internal_ready;
       assign gen_full_core_signals.event_internal_valid   = gen_full_core_signals.output_branch_valid[0];
-      assign gen_full_core_signals.event_internal_data    = gen_full_core_signals.output_branch_data[0][CORE_FEEDBACK_DATA_WIDTH-1:0];
+      assign gen_full_core_signals.event_internal_data    = CORE_FEEDBACK_DATA_WIDTH'(packet_from_spike_output_fifo.payload);
 
       pkt_route_entry_s axon_out_data;
       assign axon_out_data = gen_full_core_signals.output_branch_data[1];
@@ -718,7 +718,8 @@ module Core #(
         .input_data  ({gen_synapse_neuron_signals.state_readout_out_data,  axon_noc_packet}),
         .output_ready(tx_merge_out_ready),
         .output_valid(tx_merge_out_valid),
-        .output_data (tx_merge_out_data)
+        .output_data (tx_merge_out_data),
+        .busy_o      (gen_full_core_signals.tx_merge_busy)
       );
 
       assign tx_merge_out_ready = packet_out_ready_i;
@@ -801,9 +802,12 @@ module Core #(
 
   generate
     if (CORE_TYPE == "FULL") begin : gen_ready_full
-      assign rx_done                        = gen_full_core_signals.feedback_fifo_empty && ~packet_in_valid_i && gen_synapse_neuron_signals.syn_input_fifo_empty && gen_cmd_preprocess.cmd_proc_done_d;
+      assign rx_done                        = gen_full_core_signals.feedback_fifo_empty && ~packet_in_valid_i && gen_synapse_neuron_signals.syn_input_fifo_empty && gen_cmd_preprocess.cmd_proc_done_d
+                                             && (!USE_RESERVOIR || !gen_full_core_signals.rx_merge_busy);
       assign gen_full_core_signals.tx_done  = ~gen_full_core_signals.event_internal_valid && ~packet_out_valid_o;
-      assign core_done_d                    = rx_done && gen_synapse_neuron_signals.synapse_done && gen_synapse_neuron_signals.neuron_done && gen_axon_signals.axon_done && gen_full_core_signals.tx_done;
+      assign core_done_d                    = rx_done && gen_synapse_neuron_signals.synapse_done && gen_synapse_neuron_signals.neuron_done && gen_axon_signals.axon_done && gen_full_core_signals.tx_done
+                                             && (!USE_RESERVOIR || (!scan_busy_o && spiking_neurons_fifo_empty
+                                                 && gen_axon_signals.spike_output_fifo_empty && !gen_full_core_signals.tx_merge_busy));
       assign core_idle_d                    = core_done_d && gen_synapse_neuron_signals.hot_neurons_fifo_empty;
     end else if (CORE_TYPE == "OUTPUT") begin : gen_ready_output
       assign rx_done                        = ~packet_in_valid_i && gen_synapse_neuron_signals.syn_input_fifo_empty;

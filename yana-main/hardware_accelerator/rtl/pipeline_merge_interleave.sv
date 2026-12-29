@@ -21,7 +21,8 @@ module Pipeline_Merge_Interleave
 
     output wire                   output_valid,
     input  wire                   output_ready,
-    output wire [WORD_WIDTH-1:0]  output_data
+    output wire [WORD_WIDTH-1:0]  output_data,
+    output wire                   busy_o
 );
 
     localparam INDEX_WIDTH = (INPUT_COUNT <= 1) ? 1 : $clog2(INPUT_COUNT);
@@ -30,6 +31,7 @@ module Pipeline_Merge_Interleave
     logic [INPUT_COUNT-1:0] skid_out_valid;
     logic [INPUT_COUNT-1:0] skid_buf_ready;
     logic [TOTAL_WIDTH-1:0] skid_out_data;
+    assign busy_o = |skid_out_valid || output_valid;
 
     generate
         genvar g;
